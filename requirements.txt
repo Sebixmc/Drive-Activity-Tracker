@@ -1,0 +1,12 @@
+# Google authentication and API access
+google-auth==2.35.0
+google-auth-oauthlib==1.2.1
+google-auth-httplib2==0.2.0
+google-api-python-client==2.148.0
+
+# Data manipulation and CSV handling
+pandas==2.2.3
+
+# (Optional) If you use Python virtual environments and need compatibility
+urllib3==2.2.2
+httplib2==0.22.0
