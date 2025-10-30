@@ -1,4 +1,26 @@
+# existing ignores
 credentials.json
 token.json
+venv/
 
+# additional common virtualenv names
+.venv/
+env/
+ENV/
+venv.bak/
 
+# Python build / cache artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# test / tooling caches
+.pytest_cache/
+.mypy_cache/
+
+# editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
