@@ -56,13 +56,6 @@ def get_drive_activity(max_activities=20000, start_time=None, end_time=None, pag
                 body['filter'] = f'({time_filter}) AND ({filter_extra})'
             else:
                 body['filter'] = time_filter
-        body = {'pageSize': page_size}
-        time_filter = build_time_filter(start_time=start_time, end_time=end_time)
-        if time_filter:
-            if filter_extra:
-                body['filter'] = f'({time_filter}) AND ({filter_extra})'
-            else:
-                body['filter'] = time_filter
         if page_token:
             body['pageToken'] = page_token
 
@@ -72,7 +65,6 @@ def get_drive_activity(max_activities=20000, start_time=None, end_time=None, pag
         print(f"Retrieved {len(all_activities)} activities so far...")
 
         if len(all_activities) >= max_activities:
-            all_activities = all_activities[:max_activities]
             all_activities = all_activities[:max_activities]
             break
 
@@ -236,7 +228,6 @@ def export_to_csv(activities, base_name="drive_activity_log", output_folder=".")
     data = []
     for a in activities:
         time_val = activity_time(a) or 'unknown'
-        time_val = activity_time(a) or 'unknown'
         action = list(a.get('primaryActionDetail', {}).keys())[0] if a.get('primaryActionDetail') else 'unknown'
         actor = (
             a.get('actors', [{}])[0]
@@ -255,7 +246,6 @@ def export_to_csv(activities, base_name="drive_activity_log", output_folder=".")
                 target = target_info['fileComment'].get('parent', {}).get('driveItem', {}).get('title', 'unknown')
 
         data.append({
-            'Timestamp': time_val,
             'Timestamp': time_val,
             'Action': action,
             'User': actor,
