@@ -4,9 +4,9 @@ from auth import get_credentials
 import pandas as pd
 import json, time, hashlib, os
 import tkinter as tk
-import os
 import sys
 import subprocess
+import argparse
 
 from tkinter import Tk
 from tkinter.filedialog import askdirectory
@@ -35,11 +35,11 @@ def build_time_filter(start_time=None, end_time=None, last_time=None):
 def open_file_with_default_app(path):
     """Open a file with the OS default application (Win/macOS/Linux)."""
     if sys.platform.startswith("win"):
-        os.startfile(path)  # Windows only [web:338][web:351]
+        os.startfile(path)
     elif sys.platform == "darwin":
-        subprocess.run(["open", path], check=False)  # macOS [web:337][web:338]
+        subprocess.run(["open", path], check=False)
     else:
-        subprocess.run(["xdg-open", path], check=False)  # Linux [web:338]
+        subprocess.run(["xdg-open", path], check=False)
 
 def get_drive_activity(max_activities=20000, start_time=None, end_time=None, page_size=100, filter_extra=None):
     """Historical fetch using Drive Activity API with optional time bounds."""
@@ -59,7 +59,7 @@ def get_drive_activity(max_activities=20000, start_time=None, end_time=None, pag
         if page_token:
             body['pageToken'] = page_token
 
-        results = service.activity().query(body=body).execute()  # [web:275][web:233]
+        results = service.activity().query(body=body).execute()
         activities = results.get('activities', [])
         all_activities.extend(activities)
         print(f"Retrieved {len(all_activities)} activities so far...")
@@ -76,7 +76,6 @@ def get_drive_activity(max_activities=20000, start_time=None, end_time=None, pag
     return all_activities
 
 def activity_time(a):
-    # Drive Activity may provide 'timestamp' or a timeRange with endTime [web:114]
     t = a.get('timestamp') or a.get('timeRange', {}).get('endTime')
     return t
 
@@ -99,7 +98,7 @@ def append_ndjson(events, out_path=OUT_NDJSON):
             out.write(json.dumps(e) + "\n")
 
 def poll_drive_activity(poll_seconds=30, state_file=STATE_FILE, out_ndjson=OUT_NDJSON, max_per_poll=500):
-    """Optional incremental poller; not used by default run."""
+    """Incremental poller that appends new events to NDJSON."""
     creds = get_credentials()
     service = build('driveactivity', 'v2', credentials=creds)
     state = load_state(state_file)
@@ -112,7 +111,7 @@ def poll_drive_activity(poll_seconds=30, state_file=STATE_FILE, out_ndjson=OUT_N
             if tf:
                 body['filter'] = tf
 
-            results = service.activity().query(body=body).execute()  # [web:275]
+            results = service.activity().query(body=body).execute()
             activities = results.get('activities', [])
             activities = sorted(activities, key=lambda a: activity_time(a) or "")
             new_events = []
@@ -146,17 +145,13 @@ def poll_drive_activity(poll_seconds=30, state_file=STATE_FILE, out_ndjson=OUT_N
         save_state(state, state_file)
 
 def ask_datetime_range():
-    """
-    GUI popup: lets user pick start/end date with calendars and hour/minute spinboxes.
-    Returns (start_iso, end_iso) as RFC3339 strings with 'Z', or (None, None).
-    """
+    """GUI popup for selecting date range with calendar and time spinboxes."""
     root = tk.Tk()
     root.withdraw()
 
     win = tk.Toplevel(root)
     win.title("Select time range")
 
-    # --- Start date/time ---
     tk.Label(win, text="Start date:").grid(row=0, column=0, padx=5, pady=5, sticky="e")
     start_date = DateEntry(win, width=12)
     start_date.grid(row=0, column=1, padx=5, pady=5)
@@ -167,7 +162,6 @@ def ask_datetime_range():
     tk.Spinbox(win, from_=0, to=23, wrap=True, width=3, textvariable=start_hour_var).grid(row=0, column=3, padx=2)
     tk.Spinbox(win, from_=0, to=59, wrap=True, width=3, textvariable=start_min_var).grid(row=0, column=4, padx=2)
 
-    # --- End date/time ---
     tk.Label(win, text="End date:").grid(row=1, column=0, padx=5, pady=5, sticky="e")
     end_date = DateEntry(win, width=12)
     end_date.grid(row=1, column=1, padx=5, pady=5)
@@ -178,17 +172,14 @@ def ask_datetime_range():
     tk.Spinbox(win, from_=0, to=23, wrap=True, width=3, textvariable=end_hour_var).grid(row=1, column=3, padx=2)
     tk.Spinbox(win, from_=0, to=59, wrap=True, width=3, textvariable=end_min_var).grid(row=1, column=4, padx=2)
 
-    # Allow blanks: checkboxes to disable start/end if user wants "open" range
     start_enabled = tk.BooleanVar(value=True)
     end_enabled = tk.BooleanVar(value=True)
-    tk.Checkbutton(win, text="Use start", variable=start_enabled).grid(row=0, column=5, padx=5)
-    tk.Checkbutton(win, text="Use end", variable=end_enabled).grid(row=1, column=5, padx=5)
+    tk.Checkbutton(win, text="no start date", variable=start_enabled).grid(row=0, column=5, padx=5)
+    tk.Checkbutton(win, text="no end date", variable=end_enabled).grid(row=1, column=5, padx=5)
 
     result = {"start": None, "end": None}
 
     def on_ok():
-        from datetime import datetime, timezone
-
         if start_enabled.get():
             sd = start_date.get_date()
             sh = int(start_hour_var.get() or 0)
@@ -201,7 +192,6 @@ def ask_datetime_range():
             em = int(end_min_var.get() or 0)
             dt = datetime(ed.year, ed.month, ed.day, eh, em, tzinfo=timezone.utc)
             result["end"] = dt.isoformat().replace("+00:00", "Z")
-
         win.destroy()
         root.quit()
 
@@ -219,12 +209,8 @@ def ask_datetime_range():
     return result["start"], result["end"]
 
 
-def export_to_csv(activities, base_name="drive_activity_log", output_folder="."):
-    """Your schema + teammate's dynamic path and timestamped filename."""
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    final_name = f"{base_name}_{timestamp}.csv"
-    fullpath = os.path.join(output_folder, final_name)  # [web:264][web:279]
-
+def export_to_csv(activities, output_path):
+    """Export activities to CSV at specified path."""
     data = []
     for a in activities:
         time_val = activity_time(a) or 'unknown'
@@ -253,25 +239,86 @@ def export_to_csv(activities, base_name="drive_activity_log", output_folder=".")
         })
 
     df = pd.DataFrame(data)
-    df.to_csv(fullpath, index=False)
-    print(f"Exported to {fullpath}")
+    df.to_csv(output_path, index=False)
+    print(f"Exported {len(data)} activities to {output_path}")
+    return output_path
 
-    # NEW: open the file automatically
-    open_file_with_default_app(fullpath)
 
-if __name__ == '__main__':
-   if __name__ == '__main__':
-    # Folder selection
+def main():
+    parser = argparse.ArgumentParser(
+        description="Fetch Google Drive activity logs",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Fetch all activities (max range) and save to CSV
+  python get_activity.py -o drive_log.csv
+
+  # Fetch activities for a date range
+  python get_activity.py -o oct2024.csv --start 2024-10-01T00:00:00Z --end 2024-11-01T00:00:00Z
+
+  # Start incremental poller (appends to NDJSON every 30s)
+  python get_activity.py -p
+
+  # Poll with custom interval and output file
+  python get_activity.py -p --poll-interval 60 --poll-output my_events.ndjson
+
+  # Interactive GUI mode (no args)
+  python get_activity.py
+        """
+    )
+    
+    parser.add_argument('-o', '--output', type=str,
+                        help='Output CSV file path (one-time fetch)')
+    parser.add_argument('-p', '--poll', action='store_true',
+                        help='Run in polling mode (incremental fetch)')
+    parser.add_argument('--start', type=str,
+                        help='Start time (RFC3339, e.g., 2024-10-01T00:00:00Z)')
+    parser.add_argument('--end', type=str,
+                        help='End time (RFC3339, e.g., 2024-11-01T00:00:00Z)')
+    parser.add_argument('--poll-interval', type=int, default=30,
+                        help='Polling interval in seconds (default: 30)')
+    parser.add_argument('--poll-output', type=str, default=OUT_NDJSON,
+                        help=f'NDJSON output file for polling mode (default: {OUT_NDJSON})')
+    parser.add_argument('--max-activities', type=int, default=20000,
+                        help='Max activities to fetch in one-time mode (default: 20000)')
+
+    args = parser.parse_args()
+
+    # Mode 1: Polling
+    if args.poll:
+        print(f"Starting polling mode (interval={args.poll_interval}s, output={args.poll_output})")
+        poll_drive_activity(
+            poll_seconds=args.poll_interval,
+            out_ndjson=args.poll_output
+        )
+        return
+
+    # Mode 2: One-time fetch with CLI args
+    if args.output or args.start or args.end:
+        start_time = args.start
+        end_time = args.end
+        output_path = args.output or f"drive_activity_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+
+        print(f"Fetching activities (start={start_time}, end={end_time})")
+        activities = get_drive_activity(
+            max_activities=args.max_activities,
+            start_time=start_time,
+            end_time=end_time
+        )
+        
+        csv_path = export_to_csv(activities, output_path)
+        open_file_with_default_app(csv_path)
+        return
+
+    # Mode 3: Interactive GUI (original behavior)
+    print("Running in interactive GUI mode...")
     Tk().withdraw()
     print("Please select a directory to save the CSV file.")
     selected_directory = askdirectory(title="Select Output Folder")
     if not selected_directory:
         print("No directory selected. Exiting.")
-        raise SystemExit
-    print(f"Selected folder: {selected_directory}")
+        return
 
-    # Ask for base file name (can stay as text or reuse simpledialog)
-    # 2) Ask for CSV base name
     base_name = simpledialog.askstring(
         "File name",
         "Enter a base name for the log file:",
@@ -280,18 +327,20 @@ if __name__ == '__main__':
     if not base_name:
         base_name = "drive_activity_log"
 
-    # Robust GUI time range picker
     start, end = ask_datetime_range()
     print(f"Using start={start}, end={end}")
 
     activities = get_drive_activity(
-        max_activities=20000,
+        max_activities=args.max_activities,
         start_time=start,
         end_time=end,
     )
 
-    export_to_csv(
-        activities,
-        base_name=base_name,
-        output_folder=selected_directory,
-    )
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    output_path = os.path.join(selected_directory, f"{base_name}_{timestamp}.csv")
+    csv_path = export_to_csv(activities, output_path)
+    open_file_with_default_app(csv_path)
+
+
+if __name__ == '__main__':
+    main()
